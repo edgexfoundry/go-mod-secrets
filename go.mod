@@ -3,7 +3,7 @@ module github.com/edgexfoundry/go-mod-secrets/v4
 go 1.27
 
 require (
-	github.com/edgexfoundry/go-mod-core-contracts/v4 v4.1.0-dev.54
+	github.com/edgexfoundry/go-mod-core-contracts/v4 v4.1.0-dev.55
 	github.com/spiffe/go-spiffe/v2 v2.10.0
 	github.com/stretchr/testify v1.12.1
 )
