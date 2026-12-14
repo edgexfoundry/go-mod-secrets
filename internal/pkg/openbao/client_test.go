@@ -15,6 +15,9 @@
 package openbao
 
 import (
+	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/edgexfoundry/go-mod-core-contracts/v4/clients/logger"
@@ -57,3 +60,26 @@ func TestNewClient(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateHTTPClientIdleConnTimeout(t *testing.T) {
+	caPath := filepath.Join(t.TempDir(), "ca.pem")
+	require.NoError(t, os.WriteFile(caPath, []byte("not-a-real-cert"), 0600))
+
+	check := func(t *testing.T) {
+		caller, err := createHTTPClient(types.SecretConfig{RootCaCertPath: caPath})
+		require.NoError(t, err)
+		transport := caller.(*http.Client).Transport.(*http.Transport)
+		require.Positive(t, transport.IdleConnTimeout, "idle connections must expire so dropped clients don't leak them")
+	}
+	t.Run("default transport", check)
+	t.Run("replaced default transport", func(t *testing.T) {
+		orig := http.DefaultTransport
+		http.DefaultTransport = roundTripperFunc(func(*http.Request) (*http.Response, error) { return nil, nil })
+		defer func() { http.DefaultTransport = orig }()
+		check(t)
+	})
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

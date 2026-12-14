@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/edgexfoundry/go-mod-secrets/v4/pkg"
 	"github.com/edgexfoundry/go-mod-secrets/v4/pkg/types"
@@ -88,13 +89,16 @@ func createHTTPClient(config types.SecretConfig) (pkg.Caller, error) {
 	caCertPool := x509.NewCertPool()
 	caCertPool.AppendCertsFromPEM(caCert)
 
-	return &http.Client{
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{
-				RootCAs:    caCertPool,
-				ServerName: config.ServerName,
-				MinVersion: tls.VersionTLS12,
-			},
-		},
-	}, nil
+	// idle connections must time out instead of leaking when the client is dropped;
+	// fall back when a consumer has replaced http.DefaultTransport with another RoundTripper
+	transport := &http.Transport{IdleConnTimeout: 90 * time.Second}
+	if t, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = t.Clone()
+	}
+	transport.TLSClientConfig = &tls.Config{
+		RootCAs:    caCertPool,
+		ServerName: config.ServerName,
+		MinVersion: tls.VersionTLS12,
+	}
+	return &http.Client{Transport: transport}, nil
 }
