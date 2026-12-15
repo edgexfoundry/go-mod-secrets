@@ -75,11 +75,13 @@ func (p *runtimetokenprovider) GetRawToken(serviceKey string) (string, error) {
 
 	tlsConf.MinVersion = tls.VersionTLS13
 
-	client := &http.Client{
-		Transport: &http.Transport{
-			TLSClientConfig: tlsConf,
-		},
+	transport := &http.Transport{}
+	if t, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = t.Clone()
 	}
+	transport.TLSClientConfig = tlsConf
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport}
 
 	// obtain token from spiffe token provider with API call
 

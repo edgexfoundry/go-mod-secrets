@@ -20,8 +20,11 @@ import (
 	"context"
 	"crypto/tls"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -83,4 +86,40 @@ func TestGetRawToken(t *testing.T) {
 	token, err := provider.GetRawToken("service-key")
 	require.NoError(t, err)
 	require.NotEmpty(t, token)
+}
+
+func TestGetRawTokenClosesConnection(t *testing.T) {
+	var dialed, closed atomic.Int64
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("mock-token"))
+	}))
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		switch s {
+		case http.StateNew:
+			dialed.Add(1)
+		case http.StateClosed:
+			closed.Add(1)
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+
+	u, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	port, err := strconv.Atoi(u.Port())
+	require.NoError(t, err)
+	provider := NewRuntimeTokenProvider(context.Background(), logger.NewMockClient(), types.RuntimeTokenProviderInfo{
+		Enabled: true, Protocol: u.Scheme, Host: u.Hostname(), Port: port,
+	})
+	(provider.(*runtimetokenprovider)).SetTLSConfigFunc(func(context.Context, logger.LoggingClient) (*tls.Config, error) {
+		return &tls.Config{MinVersion: tls.VersionTLS13}, nil
+	})
+
+	for i := 0; i < 3; i++ {
+		_, err = provider.GetRawToken("service-key")
+		require.NoError(t, err)
+	}
+	require.Equal(t, int64(3), dialed.Load())
+	require.Eventually(t, func() bool { return closed.Load() == dialed.Load() }, time.Second, 10*time.Millisecond,
+		"each GetRawToken call should close its connection")
 }
