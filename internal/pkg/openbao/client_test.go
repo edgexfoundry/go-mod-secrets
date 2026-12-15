@@ -71,13 +71,19 @@ func TestCreateHTTPClientIdleConnTimeout(t *testing.T) {
 		transport := caller.(*http.Client).Transport.(*http.Transport)
 		require.Positive(t, transport.IdleConnTimeout, "idle connections must expire so dropped clients don't leak them")
 	}
+	replaced := map[string]http.RoundTripper{
+		"replaced by RoundTripper":           roundTripperFunc(func(*http.Request) (*http.Response, error) { return nil, nil }),
+		"replaced by zero-timeout Transport": &http.Transport{},
+	}
 	t.Run("default transport", check)
-	t.Run("replaced default transport", func(t *testing.T) {
-		orig := http.DefaultTransport
-		http.DefaultTransport = roundTripperFunc(func(*http.Request) (*http.Response, error) { return nil, nil })
-		defer func() { http.DefaultTransport = orig }()
-		check(t)
-	})
+	for name, rt := range replaced {
+		t.Run(name, func(t *testing.T) {
+			orig := http.DefaultTransport
+			http.DefaultTransport = rt
+			defer func() { http.DefaultTransport = orig }()
+			check(t)
+		})
+	}
 }
 
 type roundTripperFunc func(*http.Request) (*http.Response, error)

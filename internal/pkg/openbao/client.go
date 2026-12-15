@@ -89,11 +89,14 @@ func createHTTPClient(config types.SecretConfig) (pkg.Caller, error) {
 	caCertPool := x509.NewCertPool()
 	caCertPool.AppendCertsFromPEM(caCert)
 
-	// idle connections must time out instead of leaking when the client is dropped;
-	// fall back when a consumer has replaced http.DefaultTransport with another RoundTripper
-	transport := &http.Transport{IdleConnTimeout: 90 * time.Second}
+	// idle connections must time out instead of leaking when the client is dropped,
+	// even if a consumer has replaced http.DefaultTransport
+	transport := &http.Transport{}
 	if t, ok := http.DefaultTransport.(*http.Transport); ok {
 		transport = t.Clone()
+	}
+	if transport.IdleConnTimeout <= 0 {
+		transport.IdleConnTimeout = 90 * time.Second
 	}
 	transport.TLSClientConfig = &tls.Config{
 		RootCAs:    caCertPool,
